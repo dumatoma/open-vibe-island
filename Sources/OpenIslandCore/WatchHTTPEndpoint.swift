@@ -126,6 +126,11 @@ public final class WatchHTTPEndpoint: @unchecked Sendable {
     // SSE connections
     private var sseConnections: [UUID: NWConnection] = [:]
 
+    /// Number of active SSE connections (iPhone clients). Thread-safe read from any queue.
+    public var connectedClientCount: Int {
+        queue.sync { sseConnections.count }
+    }
+
     // Listener
     private var listener: NWListener?
 

@@ -1029,6 +1029,43 @@ struct WatchSettingsPane: View {
                         model.watchRelay?.endpoint.revokeAllTokens()
                     }
                 }
+
+                Section {
+                    Toggle("Suppress Mac permission alerts when Watch is connected", isOn: Binding(
+                        get: { model.suppressMacPermNotifWhenWatchConnected },
+                        set: { model.suppressMacPermNotifWhenWatchConnected = $0 }
+                    ))
+                    Toggle("Suppress Mac completion alerts when Watch is connected", isOn: Binding(
+                        get: { model.suppressMacCompletionNotifWhenWatchConnected },
+                        set: { model.suppressMacCompletionNotifWhenWatchConnected = $0 }
+                    ))
+                    Text("When your Watch is connected, Mac overlays for those event types are hidden — the Watch handles them instead.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Mac Notifications")
+                }
+
+                Section {
+                    Toggle("Permission requests", isOn: Binding(
+                        get: { model.watchNotifyPermissions },
+                        set: { model.watchNotifyPermissions = $0 }
+                    ))
+                    Toggle("Session completions", isOn: Binding(
+                        get: { model.watchNotifyCompletions },
+                        set: { model.watchNotifyCompletions = $0 }
+                    ))
+                    Toggle("Questions", isOn: Binding(
+                        get: { model.watchNotifyQuestions },
+                        set: { model.watchNotifyQuestions = $0 }
+                    ))
+                } header: {
+                    Text("Watch Notification Content")
+                } footer: {
+                    Text("Choose which event types are forwarded to your Watch.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)

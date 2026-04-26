@@ -378,6 +378,11 @@ final class AppModel {
     // MARK: - Watch Notification
 
     private static let watchNotificationEnabledKey = "watch.notification.enabled"
+    private static let suppressMacPermNotifWhenWatchConnectedKey = "watch.suppress.mac.perm.notif"
+    private static let suppressMacCompletionNotifWhenWatchConnectedKey = "watch.suppress.mac.completion.notif"
+    private static let watchNotifyPermissionsKey = "watch.notify.permissions"
+    private static let watchNotifyCompletionsKey = "watch.notify.completions"
+    private static let watchNotifyQuestionsKey = "watch.notify.questions"
 
     var watchNotificationEnabled: Bool = false {
         didSet {
@@ -391,6 +396,46 @@ final class AppModel {
         }
     }
 
+    /// When true, Mac permission overlay is suppressed if at least one iPhone/Watch is connected.
+    var suppressMacPermNotifWhenWatchConnected: Bool = true {
+        didSet {
+            guard hasFinishedInit, suppressMacPermNotifWhenWatchConnected != oldValue else { return }
+            UserDefaults.standard.set(suppressMacPermNotifWhenWatchConnected, forKey: Self.suppressMacPermNotifWhenWatchConnectedKey)
+        }
+    }
+
+    /// When true, Mac session-completion overlay is suppressed if at least one iPhone/Watch is connected.
+    var suppressMacCompletionNotifWhenWatchConnected: Bool = true {
+        didSet {
+            guard hasFinishedInit, suppressMacCompletionNotifWhenWatchConnected != oldValue else { return }
+            UserDefaults.standard.set(suppressMacCompletionNotifWhenWatchConnected, forKey: Self.suppressMacCompletionNotifWhenWatchConnectedKey)
+        }
+    }
+
+    /// Whether permission requests are forwarded to Watch.
+    var watchNotifyPermissions: Bool = true {
+        didSet {
+            guard hasFinishedInit, watchNotifyPermissions != oldValue else { return }
+            UserDefaults.standard.set(watchNotifyPermissions, forKey: Self.watchNotifyPermissionsKey)
+        }
+    }
+
+    /// Whether session completions are forwarded to Watch.
+    var watchNotifyCompletions: Bool = true {
+        didSet {
+            guard hasFinishedInit, watchNotifyCompletions != oldValue else { return }
+            UserDefaults.standard.set(watchNotifyCompletions, forKey: Self.watchNotifyCompletionsKey)
+        }
+    }
+
+    /// Whether questions are forwarded to Watch.
+    var watchNotifyQuestions: Bool = true {
+        didSet {
+            guard hasFinishedInit, watchNotifyQuestions != oldValue else { return }
+            UserDefaults.standard.set(watchNotifyQuestions, forKey: Self.watchNotifyQuestionsKey)
+        }
+    }
+
     @ObservationIgnored
     private(set) var watchRelay: WatchNotificationRelay?
 
@@ -401,8 +446,7 @@ final class AppModel {
 
     /// Number of currently connected iPhone SSE clients.
     var watchConnectedDevices: Int {
-        // Placeholder — endpoint doesn't expose count yet
-        0
+        watchRelay?.endpoint.connectedClientCount ?? 0
     }
 
     private func startWatchRelay() {
@@ -494,6 +538,11 @@ final class AppModel {
             Self.hapticFeedbackEnabledDefaultsKey: false,
             Self.completionReplyEnabledDefaultsKey: false,
             Self.suppressFrontmostNotificationsDefaultsKey: true,
+            Self.suppressMacPermNotifWhenWatchConnectedKey: true,
+            Self.suppressMacCompletionNotifWhenWatchConnectedKey: true,
+            Self.watchNotifyPermissionsKey: true,
+            Self.watchNotifyCompletionsKey: true,
+            Self.watchNotifyQuestionsKey: true,
         ])
         isSoundMuted = UserDefaults.standard.bool(forKey: Self.soundMutedDefaultsKey)
         selectedSoundName = NotificationSoundService.selectedSoundName
@@ -529,6 +578,11 @@ final class AppModel {
             statusColorHexes = colors
         }
         watchNotificationEnabled = UserDefaults.standard.bool(forKey: Self.watchNotificationEnabledKey)
+        suppressMacPermNotifWhenWatchConnected = UserDefaults.standard.bool(forKey: Self.suppressMacPermNotifWhenWatchConnectedKey)
+        suppressMacCompletionNotifWhenWatchConnected = UserDefaults.standard.bool(forKey: Self.suppressMacCompletionNotifWhenWatchConnectedKey)
+        watchNotifyPermissions = UserDefaults.standard.bool(forKey: Self.watchNotifyPermissionsKey)
+        watchNotifyCompletions = UserDefaults.standard.bool(forKey: Self.watchNotifyCompletionsKey)
+        watchNotifyQuestions = UserDefaults.standard.bool(forKey: Self.watchNotifyQuestionsKey)
         if watchNotificationEnabled {
             startWatchRelay()
         }
@@ -1216,26 +1270,34 @@ final class AppModel {
         discovery.scheduleOpenCodeSessionPersistence()
         discovery.scheduleCursorSessionPersistence()
 
-        // Push relevant events to the Watch/iPhone via the relay
+        // Push relevant events to the Watch/iPhone via the relay (filtered by content settings)
         if let relay = watchRelay {
-            let eventSessionID: String? = {
-                switch event {
-                case let .sessionStarted(p): return p.sessionID
-                case let .activityUpdated(p): return p.sessionID
-                case let .permissionRequested(p): return p.sessionID
-                case let .questionAsked(p): return p.sessionID
-                case let .sessionCompleted(p): return p.sessionID
-                case let .jumpTargetUpdated(p): return p.sessionID
-                case let .sessionMetadataUpdated(p): return p.sessionID
-                case let .claudeSessionMetadataUpdated(p): return p.sessionID
-                case let .geminiSessionMetadataUpdated(p): return p.sessionID
-                case let .openCodeSessionMetadataUpdated(p): return p.sessionID
-                case let .cursorSessionMetadataUpdated(p): return p.sessionID
-                case let .actionableStateResolved(p): return p.sessionID
-                }
-            }()
-            let session = eventSessionID.flatMap { state.session(id: $0) }
-            relay.notifyEvent(event, session: session)
+            let shouldRelay: Bool = switch event {
+            case .permissionRequested: watchNotifyPermissions
+            case .questionAsked: watchNotifyQuestions
+            case .sessionCompleted: watchNotifyCompletions
+            default: true
+            }
+            if shouldRelay {
+                let eventSessionID: String? = {
+                    switch event {
+                    case let .sessionStarted(p): return p.sessionID
+                    case let .activityUpdated(p): return p.sessionID
+                    case let .permissionRequested(p): return p.sessionID
+                    case let .questionAsked(p): return p.sessionID
+                    case let .sessionCompleted(p): return p.sessionID
+                    case let .jumpTargetUpdated(p): return p.sessionID
+                    case let .sessionMetadataUpdated(p): return p.sessionID
+                    case let .claudeSessionMetadataUpdated(p): return p.sessionID
+                    case let .geminiSessionMetadataUpdated(p): return p.sessionID
+                    case let .openCodeSessionMetadataUpdated(p): return p.sessionID
+                    case let .cursorSessionMetadataUpdated(p): return p.sessionID
+                    case let .actionableStateResolved(p): return p.sessionID
+                    }
+                }()
+                let session = eventSessionID.flatMap { state.session(id: $0) }
+                relay.notifyEvent(event, session: session)
+            }
         }
 
         if updateLastActionMessage {
@@ -1243,11 +1305,19 @@ final class AppModel {
         }
 
         if let surface = IslandSurface.notificationSurface(for: event) {
-            scheduleNotificationSurfacePresentationIfNeeded(
-                surface,
-                wasAlreadyCompleted: wasAlreadyCompleted,
-                ingress: ingress
-            )
+            let watchConnected = watchConnectedDevices > 0
+            let suppressMacNotif: Bool = switch event {
+            case .permissionRequested: watchConnected && suppressMacPermNotifWhenWatchConnected
+            case .sessionCompleted: watchConnected && suppressMacCompletionNotifWhenWatchConnected
+            default: false
+            }
+            if !suppressMacNotif {
+                scheduleNotificationSurfacePresentationIfNeeded(
+                    surface,
+                    wasAlreadyCompleted: wasAlreadyCompleted,
+                    ingress: ingress
+                )
+            }
         }
     }
 
