@@ -184,13 +184,15 @@ final class ConnectionManager: ObservableObject {
 
     private func handleForegroundTransition() {
         guard savedToken != nil else { return }
-        // If we were connected but SSE might have been killed in background, check and reconnect
         if state == .connected {
-            // SSE may have been silently disconnected — re-establish
-            if sseClient == nil {
-                Self.logger.info("Foreground transition: SSE client missing, reconnecting")
-                connectSSE()
-            }
+            // iOS silently kills background URLSession tasks without calling didCompleteWithError.
+            // Always force-reconnect on foreground to avoid stale "connected" state.
+            Self.logger.info("Foreground transition: force-reconnecting SSE")
+            sseClient?.disconnect()
+            sseClient = nil
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            connectSSE()
         } else if state == .paired || state == .disconnected {
             Self.logger.info("Foreground transition: not connected, starting discovery")
             startDiscovery()

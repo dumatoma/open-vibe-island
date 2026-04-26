@@ -129,6 +129,10 @@ public final class WatchHTTPEndpoint: @unchecked Sendable {
     // Listener
     private var listener: NWListener?
 
+    // Heartbeat timer — sends a keepalive comment every 15 s to detect dead clients
+    private var heartbeatTimer: DispatchSourceTimer?
+    private static let heartbeatInterval: TimeInterval = 15
+
     // Callbacks
     public var onResolution: WatchResolutionHandler?
     public var activeSessionCountProvider: WatchActiveSessionCountProvider?
@@ -142,18 +146,49 @@ public final class WatchHTTPEndpoint: @unchecked Sendable {
     public func start() {
         queue.async { [weak self] in
             self?.startListener()
+            self?.startHeartbeat()
         }
     }
 
     public func stop() {
         queue.async { [weak self] in
             guard let self else { return }
+            self.heartbeatTimer?.cancel()
+            self.heartbeatTimer = nil
             self.listener?.cancel()
             self.listener = nil
             for (id, connection) in self.sseConnections {
                 connection.cancel()
                 self.sseConnections.removeValue(forKey: id)
             }
+        }
+    }
+
+    // MARK: - Heartbeat
+
+    private func startHeartbeat() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + Self.heartbeatInterval,
+                       repeating: Self.heartbeatInterval)
+        timer.setEventHandler { [weak self] in
+            self?.sendHeartbeat()
+        }
+        timer.resume()
+        self.heartbeatTimer = timer
+    }
+
+    private func sendHeartbeat() {
+        guard !sseConnections.isEmpty else { return }
+        guard let data = ": heartbeat\n\n".data(using: .utf8) else { return }
+        for (id, connection) in sseConnections {
+            connection.send(content: data, completion: .contentProcessed { [weak self] error in
+                if let error {
+                    Self.logger.debug("Heartbeat failed for \(id), removing: \(error.localizedDescription)")
+                    self?.queue.async {
+                        self?.sseConnections.removeValue(forKey: id)
+                    }
+                }
+            })
         }
     }
 
