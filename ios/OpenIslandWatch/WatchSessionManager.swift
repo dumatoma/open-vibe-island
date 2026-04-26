@@ -19,9 +19,26 @@ final class WatchSessionManager: NSObject, ObservableObject {
     @Published var pendingEvents: [PendingWatchEvent] = []
     @Published var isPhoneReachable: Bool = false
     @Published var lastError: String?
+    @Published var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
 
     private let logger = Logger(subsystem: "app.openisland.watch", category: "WatchSession")
     private var replyHandlers: [String: ([String: Any]) -> Void] = [:]
+
+    func checkNotificationAuth() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                self.notificationAuthStatus = settings.authorizationStatus
+            }
+        }
+    }
+
+    func requestNotificationAuth() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async {
+                self.notificationAuthStatus = granted ? .authorized : .denied
+            }
+        }
+    }
 
     func activate() {
         guard WCSession.isSupported() else {

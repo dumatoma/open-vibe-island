@@ -18,6 +18,11 @@ final class AppDelegate: NSObject, WKApplicationDelegate {
     func applicationDidFinishLaunching() {
         WatchSessionManager.shared.activate()
         registerNotifications()
+        WatchSessionManager.shared.checkNotificationAuth()
+    }
+
+    func applicationDidBecomeActive() {
+        WatchSessionManager.shared.checkNotificationAuth()
     }
 
     private func registerNotifications() {
@@ -25,6 +30,9 @@ final class AppDelegate: NSObject, WKApplicationDelegate {
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
             if let error {
                 print("Watch notification auth error: \(error)")
+            }
+            DispatchQueue.main.async {
+                WatchSessionManager.shared.notificationAuthStatus = granted ? .authorized : .denied
             }
         }
 
